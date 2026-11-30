@@ -4,7 +4,6 @@ name: Build Hello APK
 on:
   push:
     paths:
-      - 'project-zero-hello-source.zip'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -22,38 +21,72 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls -la "$ANDROID_HOME"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract Android project
+      - name: Create Android project
         run: |
-          mkdir app-source
-          unzip project-zero-hello-source.zip -d app-source
+          mkdir -p app/src/main/java/com/projectzero/hello
 
-      - name: Fix JVM target compatibility
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "ProjectZeroHello"
+          include(":app")
+          EOF
 
-          path = Path("app-source/app/build.gradle.kts")
-          content = path.read_text(encoding="utf-8")
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF
 
-          if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
-              content = content.replace(
-                  "android {",
-                  """android {
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.projectzero.hello"
+              compileSdk = 35
+
+              defaultConfig {
+                  applicationId = "com.projectzero.hello"
+                  minSdk = 23
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
@@ -62,20 +95,53 @@ jobs:
               kotlinOptions {
                   jvmTarget = "17"
               }
-          """,
-                  1
-              )
+          }
+          EOF
 
-          path.write_text(content, encoding="utf-8")
-          print("Java and Kotlin JVM targets set to 17")
-          PY
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="PROJECT ZERO"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/projectzero/hello/MainActivity.kt <<'EOF'
+          package com.projectzero.hello
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.view.Gravity
+          import android.widget.TextView
+
+          class MainActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val message = TextView(this).apply {
+                      text = "PROJECT ZERO\n\nHello APK!\n\nS1 BUILD TEST"
+                      textSize = 24f
+                      gravity = Gravity.CENTER
+                      setPadding(32, 32, 32, 32)
+                  }
+                  setContentView(message)
+              }
+          }
+          EOF
 
       - name: Build debug APK
-        working-directory: app-source
         run: gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: project-zero-hello-apk
-          path: app-source/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
