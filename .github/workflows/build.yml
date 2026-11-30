@@ -1,3 +1,4 @@
+
 name: Build Hello APK
 
 on:
@@ -24,7 +25,6 @@ jobs:
       - name: Locate Android SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls -la "$ANDROID_HOME"
 
       - name: Install Android SDK packages
@@ -41,6 +41,34 @@ jobs:
         run: |
           mkdir app-source
           unzip project-zero-hello-source.zip -d app-source
+
+      - name: Fix JVM target compatibility
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("app-source/app/build.gradle.kts")
+          content = path.read_text(encoding="utf-8")
+
+          if "sourceCompatibility = JavaVersion.VERSION_17" not in content:
+              content = content.replace(
+                  "android {",
+                  """android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          """,
+                  1
+              )
+
+          path.write_text(content, encoding="utf-8")
+          print("Java and Kotlin JVM targets set to 17")
+          PY
 
       - name: Build debug APK
         working-directory: app-source
